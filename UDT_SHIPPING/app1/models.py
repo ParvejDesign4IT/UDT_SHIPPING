@@ -136,19 +136,15 @@ class Shipment(models.Model):
             self.build_status_event().save()
 
     def apply_initial_state(self):
-        """Indian export rules: hold client communication until customs clears."""
-        if self.carrier in self.LINK_ONLY_CARRIERS:
-            # No carrier scans to detect clearance → email the tracking link straight away
-            self.status = self.Status.IN_TRANSIT
-            self.communication = self.Communication.RELEASED
-        elif self.purpose in self.EXPORT_PURPOSES:
+        """Client emails go out from registration onwards (no customs hold)."""
+        if self.purpose in self.EXPORT_PURPOSES and self.carrier not in self.LINK_ONLY_CARRIERS:
             self.status = self.Status.CUSTOMS_PENDING
-            self.communication = self.Communication.HELD
-        elif self.purpose == self.Purpose.QC_RETURN:
-            self.status = self.Status.IN_TRANSIT
-            self.communication = self.Communication.NOT_REQUIRED
         else:
             self.status = self.Status.IN_TRANSIT
+
+        if self.purpose == self.Purpose.QC_RETURN:
+            self.communication = self.Communication.NOT_REQUIRED
+        else:
             self.communication = self.Communication.RELEASED
 
     @classmethod

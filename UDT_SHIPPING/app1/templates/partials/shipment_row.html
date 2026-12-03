@@ -64,13 +64,14 @@
                 Download label
             </button>
 
-            <div class="row-menu-divider"></div>
-
-            <button type="button" class="row-menu-item danger"
-                    data-delete-url="{% url 'shipment_delete' shipment.shipment_id %}"
-                    data-shipment="{{ shipment.shipment_id }}">
-                Delete
-            </button>
+            {% if is_superadmin %}
+                <div class="row-menu-divider"></div>
+                <button type="button" class="row-menu-item danger"
+                        data-delete-url="{% url 'shipment_delete' shipment.shipment_id %}"
+                        data-shipment="{{ shipment.shipment_id }}">
+                    Delete
+                </button>
+            {% endif %}
         </div>
     </td>
 </tr>

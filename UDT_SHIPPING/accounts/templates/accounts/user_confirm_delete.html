@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ target.username }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .confirm-wrap { max-width: 620px; margin: 40px auto 0; }
+
+    .confirm-card {
+        background: var(--card);
+        border: 1px solid #f5c2c2;
+        border-radius: 14px;
+        padding: 30px;
+    }
+
+    .confirm-icon {
+        width: 52px; height: 52px;
+        border-radius: 50%;
+        background: var(--red-bg);
+        color: var(--red);
+        display: grid; place-items: center;
+        margin-bottom: 18px;
+    }
+
+    .confirm-card h1 { font-size: 26px; font-weight: 900; margin-bottom: 10px; }
+    .confirm-card p { color: var(--muted); line-height: 1.6; }
+
+    .confirm-list { margin: 18px 0 0 20px; color: var(--text); line-height: 1.9; }
+
+    .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 28px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="confirm-wrap">
+    <div class="confirm-card">
+        <div class="confirm-icon"><svg class="icon"><use href="#i-alert"/></svg></div>
+
+        <h1>Delete “{{ target.get_full_name|default:target.username }}”?</h1>
+        <p>Username <strong>{{ target.username }}</strong>{% if target.email %} · {{ target.email }}{% endif %}</p>
+
+        <ul class="confirm-list">
+            <li>The login is removed permanently. They can't sign in again.</li>
+            <li>
+                {% if assigned_count %}
+                    Their access to <strong>{{ assigned_count }}</strong> assigned shipment{{ assigned_count|pluralize }} is removed.
+                {% else %}
+                    They have no assigned shipments.
+                {% endif %}
+            </li>
+            {% if owned_count %}
+                <li>
+                    <strong>{{ owned_count }}</strong> shipment{{ owned_count|pluralize }} they registered will be
+                    transferred to you. No shipments or tracking history are deleted.
+                </li>
+            {% endif %}
+        </ul>
+
+        <p style="margin-top:16px;">This cannot be undone. To block access temporarily instead, untick <em>Active</em> on the edit page.</p>
+
+        <form method="POST" class="confirm-actions">
+            {% csrf_token %}
+            <a href="{% url 'edit_user' target.pk %}" class="btn btn-outline" autofocus>Cancel</a>
+            <button type="submit" class="btn btn-danger">Delete user</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

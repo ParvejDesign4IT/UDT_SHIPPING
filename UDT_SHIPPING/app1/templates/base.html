@@ -158,6 +158,7 @@
         .btn-primary:hover { background: var(--primary-hover); }
         .btn-danger { background: var(--red); border: 1px solid var(--red); color: #fff; }
         .btn-danger:hover { background: #a51818; }
+        .btn-sm { padding: 8px 14px; font-size: 15px; }
 
         .content { padding: 40px; }
 
@@ -198,6 +199,7 @@
         }
 
         .alert-success { background: var(--green-bg); border-color: #b5e6d6; color: var(--green); }
+        .alert-info    { background: var(--blue-bg);  border-color: #c7d6ff; color: var(--blue); }
         .alert-warning { background: var(--amber-bg); border-color: #f5d79a; color: var(--amber); }
         .alert-error   { background: var(--red-bg);   border-color: #f5c2c2; color: var(--red); }
 
@@ -339,6 +341,7 @@
         .carrier.dhl   { background: #ffcc00; color: #c8102e; }
         .carrier.fedex { background: #4d148c; color: #fff; }
         .carrier.ups   { background: #351c15; color: #ffb500; }
+
         .eta { font-weight: 700; }
         .eta.delayed { color: var(--red); font-weight: 600; }
 
@@ -419,7 +422,14 @@
         .modal p { color: var(--muted); line-height: 1.6; }
         .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 
-        .alert-info    { background: var(--blue-bg);  border-color: #c7d6ff; color: var(--blue); }
+        /* ---------- Checkbox lists (user assignment) ---------- */
+        .check-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; margin-bottom: 16px; }
+        .check-list.grid { display: grid; grid-template-columns: repeat(2, 1fr); max-height: none; overflow: visible; }
+        .check-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-weight: 600; }
+        .check-item:hover { background: #f8fafc; }
+        .check-item input { width: 17px; height: 17px; accent-color: var(--primary); flex-shrink: 0; }
+        .check-item small { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 400; }
+
         /* ---------- Responsive ---------- */
         @media (max-width: 1200px) {
             .stats { grid-template-columns: repeat(2, 1fr); }
@@ -464,6 +474,7 @@
         <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></symbol>
         <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
     </svg>
 
     <!-- ========== Sidebar ========== -->
@@ -489,21 +500,30 @@
                     <svg class="icon"><use href="#i-truck"/></svg> Shipments
                 </a>
             </li>
-            <li>
-                <a href="{% url 'addresses' %}" class="{% if page == 'addresses' %}active{% endif %}">
-                    <svg class="icon"><use href="#i-pin"/></svg> Addresses
-                </a>
-            </li>
-            <li>
-                <a href="{% url 'notifications' %}" class="{% if page == 'notifications' %}active{% endif %}">
-                    <svg class="icon"><use href="#i-bell"/></svg> Notifications
-                </a>
-            </li>
-            <li>
-                <a href="{% url 'settings' %}" class="{% if page == 'settings' %}active{% endif %}">
-                    <svg class="icon"><use href="#i-settings"/></svg> Settings
-                </a>
-            </li>
+
+            {% if is_superadmin %}
+                <li>
+                    <a href="{% url 'addresses' %}" class="{% if page == 'addresses' %}active{% endif %}">
+                        <svg class="icon"><use href="#i-pin"/></svg> Addresses
+                    </a>
+                </li>
+                <li>
+                    <a href="{% url 'notifications' %}" class="{% if page == 'notifications' %}active{% endif %}">
+                        <svg class="icon"><use href="#i-bell"/></svg> Notifications
+                    </a>
+                </li>
+                <li>
+                    <a href="{% url 'user_list' %}"
+                       class="{% if page == 'user_list' or page == 'register_user' or page == 'edit_user' or page == 'user_password' or page == 'user_shipments' or page == 'delete_user' %}active{% endif %}">
+                        <svg class="icon"><use href="#i-users"/></svg> Users
+                    </a>
+                </li>
+                <li>
+                    <a href="{% url 'settings' %}" class="{% if page == 'settings' %}active{% endif %}">
+                        <svg class="icon"><use href="#i-settings"/></svg> Settings
+                    </a>
+                </li>
+            {% endif %}
         </ul>
 
         <div class="sync-box">
@@ -518,7 +538,7 @@
             <div class="avatar">{{ request.user.username|slice:":2"|upper }}</div>
             <div>
                 <div class="user-name">{{ request.user.get_full_name|default:request.user.username }}</div>
-                <div class="user-role">Shipping owner</div>
+                <div class="user-role">{{ user_role }}</div>
             </div>
 
             <form method="POST" action="{% url 'logout' %}" style="margin-left:auto">
@@ -542,10 +562,17 @@
 
             <div class="topbar-actions">
                 {% block topbar_actions %}
-                    <button type="button" id="registerTrackingBtn" class="btn btn-outline">
-                        <svg class="icon"><use href="#i-link"/></svg>
-                        New shipment
-                    </button>
+                    {% if is_superadmin %}
+                        <a href="{% url 'register_user' %}" class="btn btn-outline">
+                            <svg class="icon"><use href="#i-users"/></svg>
+                            Create user
+                        </a>
+
+                        <button type="button" id="registerTrackingBtn" class="btn btn-outline">
+                            <svg class="icon"><use href="#i-link"/></svg>
+                            New shipment
+                        </button>
+                    {% endif %}
                 {% endblock %}
             </div>
         </header>
@@ -578,7 +605,7 @@
     </div>
 
     <script>
-        // ---------- Topbar "Register tracking" button ----------
+        // ---------- Topbar "New shipment" button ----------
         const registerTrackingBtn = document.getElementById("registerTrackingBtn");
 
         if (registerTrackingBtn) {
@@ -647,7 +674,7 @@
                 return;
             }
 
-            // Copy tracking number
+            // Copy tracking link
             if (copyBtn) {
                 await copyText(copyBtn.dataset.copy);
                 copyBtn.textContent = "Copied!";

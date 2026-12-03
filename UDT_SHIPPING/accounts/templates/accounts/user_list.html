@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Users{% endblock %}
+
+{% block extra_css %}
+<style>
+    .row-actions { white-space: nowrap; text-align: right; }
+    .row-actions a { margin-left: 14px; color: var(--primary); font-weight: 700; text-decoration: none; }
+    .row-actions a:hover { text-decoration: underline; }
+    .you-tag { color: var(--muted); font-size: 13px; font-weight: 600; }
+    tr.inactive td { opacity: 0.55; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Administration</div>
+            <h1 class="page-title">Users</h1>
+            <p class="page-desc">Superadmins see every shipment. Users see only the shipments assigned to them.</p>
+        </div>
+
+        <a href="{% url 'register_user' %}" class="btn btn-primary">
+            <svg class="icon"><use href="#i-plus"/></svg>
+            Register user
+        </a>
+    </div>
+
+    <div class="table-card">
+        <table>
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Assigned shipments</th>
+                    <th>Last login</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                    <tr class="{% if not u.is_active %}inactive{% endif %}">
+                        <td>
+                            <div class="primary-text">
+                                {{ u.get_full_name|default:u.username }}
+                                {% if u.pk == request.user.pk %}<span class="you-tag">(you)</span>{% endif %}
+                            </div>
+                            <div class="secondary-text">{{ u.username }}</div>
+                        </td>
+                        <td>{{ u.email|default:"—" }}</td>
+                        <td>
+                            {% if u.is_superadmin_role %}
+                                <span class="badge amber">Superadmin</span>
+                            {% else %}
+                                <span class="badge green">User</span>
+                            {% endif %}
+                        </td>
+                        <td>{% if u.is_active %}Active{% else %}Inactive{% endif %}</td>
+                        <td>{% if u.is_superadmin_role %}All{% else %}{{ u.assigned_count }}{% endif %}</td>
+                        <td>{{ u.last_login|date:"j M Y · H:i"|default:"Never" }}</td>
+                        <td class="row-actions">
+                            <a href="{% url 'edit_user' u.pk %}">Edit</a>
+                            <a href="{% url 'user_shipments' u.pk %}">Shipments</a>
+                            <a href="{% url 'user_password' u.pk %}">Password</a>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_css %}
+{% include "accounts/_form_styles.html" %}
+<style>
+    .danger-zone {
+        margin-top: 24px;
+        background: var(--card);
+        border: 1px solid #f5c2c2;
+        border-radius: 14px;
+        padding: 22px 30px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
+        flex-wrap: wrap;
+    }
+
+    .danger-title { font-weight: 800; color: var(--red); }
+    .danger-text { color: var(--muted); font-size: 14px; margin-top: 4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="form-wrap">
+
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">User management</div>
+            <h1 class="page-title">{{ page_title }}</h1>
+            <p class="page-desc">{{ page_desc }}</p>
+        </div>
+
+        <a href="{% url 'user_list' %}" class="btn btn-outline">
+            <svg class="icon"><use href="#i-users"/></svg>
+            Manage users
+        </a>
+    </div>
+
+    <form method="POST" class="form-card" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="alert alert-error">{{ form.non_field_errors.0 }}</div>
+        {% endif %}
+
+        <div class="form-grid">
+            {% for field in form %}
+                <div class="field {% if field.field.widget.input_type == 'checkbox' %}field-check{% endif %}">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<div class="field-error">{{ field.errors.0 }}</div>{% endif %}
+                    {% if field.help_text %}<div class="field-hint">{{ field.help_text|safe }}</div>{% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="form-actions">
+            <a href="{% url 'user_list' %}" class="btn btn-outline">Cancel</a>
+            <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+        </div>
+    </form>
+
+    {% if delete_url %}
+        <div class="danger-zone">
+            <div>
+                <div class="danger-title">Delete this user</div>
+                <div class="danger-text">
+                    Removes the login and all their shipment assignments. You'll see a confirmation first.
+                </div>
+            </div>
+            <a href="{{ delete_url }}" class="btn btn-danger">Delete user</a>
+        </div>
+    {% endif %}
+
+</div>
+{% endblock %}

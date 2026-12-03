@@ -33,10 +33,12 @@
             <p class="page-desc">Labels created here and tracking numbers supplied by vendors.</p>
         </div>
 
-        <a href="{% url 'register_tracking' %}" class="btn btn-outline">
-            <svg class="icon"><use href="#i-link"/></svg>
-            Register vendor AWB
-        </a>
+        {% if is_superadmin %}
+            <a href="{% url 'register_tracking' %}" class="btn btn-outline">
+                <svg class="icon"><use href="#i-link"/></svg>
+                Register vendor AWB
+            </a>
+        {% endif %}
     </div>
 
     {% if shipments %}
@@ -87,11 +89,15 @@
     {% else %}
 
         <div class="table-card empty-state">
-            <p>No shipments registered yet.</p>
-            <a href="{% url 'register_tracking' %}" class="btn btn-primary">
-                <svg class="icon"><use href="#i-plus"/></svg>
-                Register your first AWB
-            </a>
+            {% if is_superadmin %}
+                <p>No shipments registered yet.</p>
+                <a href="{% url 'register_tracking' %}" class="btn btn-primary">
+                    <svg class="icon"><use href="#i-plus"/></svg>
+                    Register your first AWB
+                </a>
+            {% else %}
+                <p>No shipments have been assigned to you yet.</p>
+            {% endif %}
         </div>
 
     {% endif %}

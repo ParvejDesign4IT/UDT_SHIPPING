@@ -1,0 +1,40 @@
+<style>
+    .form-wrap { max-width: 880px; margin: 0 auto; }
+
+    .form-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 30px;
+    }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+    .field label { display: block; font-size: 16px; font-weight: 800; margin-bottom: 8px; }
+
+    .field input:not([type="checkbox"]),
+    .field select {
+        width: 100%;
+        padding: 12px 14px;
+        background: #f3f5f8;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        font: inherit; font-size: 16px;
+        color: var(--text);
+    }
+
+    .field input:focus, .field select:focus { outline: none; border-color: var(--primary); background: #fff; }
+
+    .field-check { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .field-check input { order: 1; width: 18px; height: 18px; accent-color: var(--primary); }
+    .field-check label { order: 2; margin: 0; }
+    .field-check .field-error, .field-check .field-hint { order: 3; width: 100%; }
+
+    .field-error { color: var(--red); font-size: 14px; font-weight: 600; margin-top: 6px; }
+    .field-hint { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.5; }
+    .field-hint ul { margin: 4px 0 0 18px; }
+
+    .form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 26px; }
+
+    @media (max-width: 800px) { .form-grid { grid-template-columns: 1fr; } }
+</style>

@@ -151,16 +151,21 @@
             {% elif current_tab == "drafts" %}
                 <p>No drafts yet.</p>
             {% elif current_tab == "active" %}
-                <p>No active shipments yet.</p>
-                <a href="{% url 'register_tracking' %}" class="btn btn-primary">
-                    <svg class="icon"><use href="#i-plus"/></svg>
-                    Register your first AWB
-                </a>
+                {% if is_superadmin %}
+                    <p>No active shipments yet.</p>
+                    <a href="{% url 'register_tracking' %}" class="btn btn-primary">
+                        <svg class="icon"><use href="#i-plus"/></svg>
+                        Register your first AWB
+                    </a>
+                {% else %}
+                    <p>No shipments have been assigned to you yet.</p>
+                {% endif %}
             {% else %}
-                <p>No shipments in “{{ current_label }}” right now.</p>
+                <p>No shipments in this view.</p>
             {% endif %}
         </div>
 
     {% endif %}
+
 
 {% endblock %}

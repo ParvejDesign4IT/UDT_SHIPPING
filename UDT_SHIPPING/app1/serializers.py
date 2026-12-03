@@ -66,8 +66,6 @@ class ShipmentSerializer(serializers.ModelSerializer):
         instance = self.instance
         carrier = attrs.get("carrier", getattr(instance, "carrier", None))
         awb = attrs.get("awb", getattr(instance, "awb", None))
-        purpose = attrs.get("purpose", getattr(instance, "purpose", None))
-        recipient = attrs.get("recipient_email", getattr(instance, "recipient_email", ""))
 
         # DHL Express and FedEx numbers are digits only; UPS uses letters too (1Z…)
         if carrier in (Shipment.Carrier.DHL, Shipment.Carrier.FEDEX) and awb and not awb.isdigit():
@@ -81,11 +79,6 @@ class ShipmentSerializer(serializers.ModelSerializer):
         if duplicates.exists():
             raise serializers.ValidationError(
                 {"awb": "This tracking number is already registered for this carrier."}
-            )
-
-        if purpose in Shipment.EXPORT_PURPOSES and not recipient:
-            raise serializers.ValidationError(
-                {"recipient_email": "A client recipient is required for exports."}
             )
 
         return attrs

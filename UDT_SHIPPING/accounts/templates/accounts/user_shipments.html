@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Shipments for {{ target.username }}{% endblock %}
+
+{% block content %}
+
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Shipment access</div>
+            <h1 class="page-title">Shipments for {{ target.get_full_name|default:target.username }}</h1>
+            <p class="page-desc">Tick the shipments this user can see on their dashboard.</p>
+        </div>
+
+        <a href="{% url 'user_list' %}" class="btn btn-outline">
+            <svg class="icon"><use href="#i-users"/></svg>
+            Back to users
+        </a>
+    </div>
+
+    {% if target_is_superadmin %}
+        <div class="alert alert-info">
+            This user is a Superadmin and already sees every shipment. Assignments only matter if their role changes to User.
+        </div>
+    {% endif %}
+
+    <form method="POST">
+        {% csrf_token %}
+
+        {% if shipments %}
+            <div class="table-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:60px"><input type="checkbox" id="selectAll" title="Select all"></th>
+                            <th>Shipment</th>
+                            <th>Carrier</th>
+                            <th>Status</th>
+                            <th>Purpose / client</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in shipments %}
+                            <tr>
+                                <td>
+                                    <input type="checkbox" class="ship-check" name="shipments" value="{{ s.pk }}"
+                                           {% if s.pk in assigned_ids %}checked{% endif %}>
+                                </td>
+                                <td>
+                                    <div class="primary-text">{{ s.shipment_id }}</div>
+                                    <div class="secondary-text">AWB {{ s.awb_display }}</div>
+                                </td>
+                                <td><span class="carrier {{ s.carrier }}">{{ s.get_carrier_display }}</span></td>
+                                <td><span class="badge {{ s.status_class }}">{{ s.get_status_display }}</span></td>
+                                <td>
+                                    <div class="primary-text">{{ s.get_purpose_display }}</div>
+                                    <div class="secondary-text">{{ s.client_reference|default:"—" }}</div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
+                <a href="{% url 'user_list' %}" class="btn btn-outline">Cancel</a>
+                <button type="submit" class="btn btn-primary">Save assignments</button>
+            </div>
+        {% else %}
+            <div class="table-card" style="padding:40px; text-align:center; color:var(--muted);">
+                No shipments registered yet.
+            </div>
+        {% endif %}
+    </form>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const selectAll = document.getElementById("selectAll");
+    if (selectAll) {
+        selectAll.addEventListener("change", () => {
+            document.querySelectorAll(".ship-check").forEach(box => { box.checked = selectAll.checked; });
+        });
+    }
+</script>
+{% endblock %}

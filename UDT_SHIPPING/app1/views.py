@@ -32,6 +32,11 @@ from .notifications import notify_recipients, send_delivered_email, send_status_
 from .tracking import TrackingError, has_live_tracking, sync_shipment, track
 
 
+from accounts.assignments import add_users_to_shipment, assignable_users, visible_shipments
+from accounts.mixins import SuperadminRequiredMixin
+from accounts.permissions import IsSuperadmin, IsSuperadminOrReadOnly
+from accounts.roles import is_superadmin
+
 ATTENTION_STATUSES = [
     Shipment.Status.ACTION_REQUIRED,
     Shipment.Status.CUSTOMS_PENDING,
@@ -105,7 +110,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         return {
             "active": ("Active", ~delivered),
             "attention": ("Needs attention", Q(status__in=ATTENTION_STATUSES)),
-            "customs": ("Customs pending", Q(communication=Shipment.Communication.HELD) & ~delivered),
+            "customs": ("Customs pending", Q(status=Shipment.Status.CUSTOMS_PENDING)),
             "transit": ("In transit", Q(status__in=TRANSIT_STATUSES)),
             "delivered_30": ("Delivered · 30 days", delivered & last_30_days),
             "delivered": ("Delivered", delivered),
@@ -124,7 +129,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         query = self.request.GET.get("q", "").strip()
 
         # ---------- Table rows ----------
-        shipments = Shipment.objects.select_related("owner")
+        visible = visible_shipments(self.request.user)
+        shipments = visible.select_related("owner")
         shipments = shipments.none() if current_filter is None else shipments.filter(current_filter)
 
         if query:
@@ -148,7 +154,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         total = shipments.count()
 
         # ---------- Summary cards (one query, same filters as the table) ----------
-        counts = Shipment.objects.aggregate(**{
+        counts = visible.aggregate(**{
             key: Count("id", filter=filters[key][1]) for key in self.CARD_STYLES
         })
 
@@ -186,7 +192,7 @@ class ShipmentsView(LoginRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        return Shipment.objects.select_related("owner")
+         return visible_shipments(self.request.user).select_related("owner")
 
 
 class ShipmentDetailView(LoginRequiredMixin, DetailView):
@@ -197,74 +203,60 @@ class ShipmentDetailView(LoginRequiredMixin, DetailView):
     slug_url_kwarg = "shipment_id"
 
     def get_queryset(self):
-        return Shipment.objects.select_related("owner").prefetch_related("events", "recipients")
+        return (
+            visible_shipments(self.request.user)
+            .select_related("owner")
+            .prefetch_related("events", "recipients")
+        )
 
 
 MAX_EXTRA_EMAILS = 10
 
-
-class RegisterTrackingView(LoginRequiredMixin, View):
+class RegisterTrackingView(SuperadminRequiredMixin, View):
     template_name = "register_tracking.html"
 
-    def get_context(self, form_data=None, errors=None, extra_emails=None):
+    def get_context(self, form_data=None, errors=None, selected_user_ids=None):
         return {
             "carrier_choices": Shipment.Carrier.choices,
             "purpose_choices": Shipment.Purpose.choices,
             "form_data": form_data or {},
             "errors": errors or {},
-            "extra_emails": extra_emails or [],
-            "max_extra_emails": MAX_EXTRA_EMAILS,
+            "assignable_users": assignable_users(exclude=self.request.user),
+            "selected_user_ids": selected_user_ids or [],
         }
-
-    def clean_extra_emails(self, request):
-        """Return (valid unique emails, invalid entries) from the extra email fields."""
-        valid, invalid = [], []
-        for raw in request.POST.getlist("extra_emails"):
-            email = raw.strip().lower()
-            if not email:
-                continue
-            try:
-                validate_email(email)
-            except ValidationError:
-                invalid.append(email)
-                continue
-            if email not in valid:
-                valid.append(email)
-        return valid, invalid
 
     def get(self, request):
         return render(request, self.template_name, self.get_context())
 
     def post(self, request):
         serializer = ShipmentSerializer(data=request.POST)
-        extra_emails, invalid_emails = self.clean_extra_emails(request)
+        selected_ids = request.POST.getlist("assigned_users")
 
-        errors = {}
         if not serializer.is_valid():
-            errors.update(serializer.errors)
-        if invalid_emails:
-            errors["extra_emails"] = [f"Invalid email: {', '.join(invalid_emails)}"]
-        elif len(extra_emails) > MAX_EXTRA_EMAILS:
-            errors["extra_emails"] = [f"You can add up to {MAX_EXTRA_EMAILS} extra emails."]
-
-        if errors:
             return render(
                 request,
                 self.template_name,
-                self.get_context(request.POST, errors, request.POST.getlist("extra_emails")),
+                self.get_context(request.POST, serializer.errors, selected_ids),
                 status=400,
             )
 
         shipment = serializer.save(owner=request.user)
 
-        # Save every recipient: the client email plus the extra ones
-        all_emails = [shipment.recipient_email.lower()] if shipment.recipient_email else []
-        all_emails += extra_emails
-        for email in dict.fromkeys(all_emails):          # keeps order, removes duplicates
+        # The registering Superadmin + the selected users can see the shipment
+        add_users_to_shipment(shipment, [request.user.pk, *selected_ids], assigned_by=request.user)
+
+        # Selected users' email addresses receive the tracking emails
+        emails = (
+            shipment.assignments
+            .exclude(user=request.user)
+            .filter(user__is_active=True)
+            .exclude(user__email="")
+            .values_list("user__email", flat=True)
+        )
+        for email in dict.fromkeys(e.strip().lower() for e in emails):
             ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)
 
-        # Live carrier status
-        # Live carrier status (skipped for link-only carriers such as UPS without API keys)
+        # Live carrier status (skipped for link-only carriers such as UPS)
         if has_live_tracking(shipment.carrier):
             try:
                 sync_shipment(shipment)
@@ -283,17 +275,14 @@ class RegisterTrackingView(LoginRequiredMixin, View):
                 f"{shipment.shipment_id} registered. Use “Track on {shipment.get_carrier_display()} ↗” to see its live status.",
             )
 
-        # Notification emails
+        # Tracking emails to the assigned users
         sent, failed = notify_recipients(shipment)
         if sent:
             messages.info(request, f"Tracking email sent to {', '.join(sent)}.")
-        elif shipment.recipients.exists() and shipment.communication == Shipment.Communication.HELD:
-            messages.info(request, "Tracking emails are queued and will be sent automatically when customs clears.")
         if failed:
             messages.error(request, f"Could not send email to: {', '.join(failed)}. Check the email settings.")
 
         return redirect("shipments")
-
 
 class TrackingPreviewView(LoginRequiredMixin, View):
     """JSON lookup used by the register form while the user types."""
@@ -330,7 +319,7 @@ class ShipmentSyncView(LoginRequiredMixin, View):
     """Refresh button on the detail page."""
 
     def post(self, request, shipment_id):
-        shipment = get_object_or_404(Shipment, shipment_id=shipment_id)
+        shipment = get_object_or_404(visible_shipments(request.user), shipment_id=shipment_id)
         if not has_live_tracking(shipment.carrier):
             messages.info(request, f"Live status for {shipment.get_carrier_display()} is on the carrier's website.")
             return redirect(shipment.tracking_url or shipment)

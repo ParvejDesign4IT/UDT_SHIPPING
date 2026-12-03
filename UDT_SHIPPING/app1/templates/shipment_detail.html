@@ -193,12 +193,7 @@
                     Download label
                 </button>
 
-                {% if request.user.is_staff %}
-                    <a href="{% url 'admin:app1_shipment_change' shipment.pk %}"
-                       class="btn btn-outline icon-btn" title="Edit in admin">
-                        <svg class="icon"><use href="#i-dots"/></svg>
-                    </a>
-                {% endif %}
+
             </div>
 
             <div class="eta-block">
