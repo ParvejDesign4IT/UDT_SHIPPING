@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Register tracking{% endblock %}
+{% block title %}{% if is_edit %}Edit {{ shipment.shipment_id }}{% else %}Register tracking{% endif %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -181,9 +181,15 @@
         Back
     </button>
 
-    <div class="eyebrow">Vendor shipment</div>
-    <h1 class="page-title">Register existing tracking</h1>
-    <p class="page-desc">Add a carrier AWB and assign it to the users who should track it.</p>
+    {% if is_edit %}
+        <div class="eyebrow">Edit shipment</div>
+        <h1 class="page-title">Edit {{ shipment.shipment_id }}</h1>
+        <p class="page-desc">Update the carrier, AWB, purpose, client reference or assigned users.</p>
+    {% else %}
+        <div class="eyebrow">Vendor shipment</div>
+        <h1 class="page-title">Register existing tracking</h1>
+        <p class="page-desc">Add a carrier AWB and assign it to the users who should track it.</p>
+    {% endif %}
 
     <form method="POST" class="form-card" novalidate>
         {% csrf_token %}
@@ -208,6 +214,9 @@
                 <input type="text" id="awb" name="awb" value="{{ form_data.awb|default:'' }}"
                        placeholder="e.g. 612988347712" autocomplete="off">
                 {% if errors.awb %}<div class="field-error">{{ errors.awb.0 }}</div>{% endif %}
+                {% if is_edit %}
+                    <div class="field-hint">Changing the carrier or AWB restarts tracking and re-sends the tracking email.</div>
+                {% endif %}
             </div>
         </div>
 
@@ -236,7 +245,7 @@
             <div class="field">
                 <label for="owner">Owner</label>
                 <input type="text" id="owner"
-                       value="{{ request.user.get_full_name|default:request.user.username }} · Mumbai" readonly>
+                       value="{% if is_edit %}{{ owner_display }}{% else %}{{ request.user.get_full_name|default:request.user.username }}{% endif %} · Mumbai" readonly>
             </div>
 
             <!-- Assign users (search + dropdown + chips) -->
@@ -293,16 +302,26 @@
         <div class="notice">
             <svg class="icon"><use href="#i-mail"/></svg>
             <div>
-                <div class="notice-title">Tracking email will be sent now</div>
-                <div class="notice-text">
-                    Assigned users get a tracking email as soon as you save, then a status update every 2 days at 8 AM ET until delivered.
-                </div>
+                {% if is_edit %}
+                    <div class="notice-title">Emails on save</div>
+                    <div class="notice-text">
+                        Newly added users get the tracking email now. If you change the carrier or AWB, all assigned
+                        users get a new tracking email and the 2-day updates at 8 AM ET restart. Removed users stop receiving emails.
+                    </div>
+                {% else %}
+                    <div class="notice-title">Tracking email will be sent now</div>
+                    <div class="notice-text">
+                        Assigned users get a tracking email as soon as you save, then a status update every 2 days at 8 AM ET until delivered.
+                    </div>
+                {% endif %}
             </div>
         </div>
 
         <div class="form-actions">
             <button type="button" class="btn btn-outline" id="cancelBtn">Cancel</button>
-            <button type="submit" class="btn btn-primary">Start internal tracking</button>
+            <button type="submit" class="btn btn-primary">
+                {% if is_edit %}Save changes{% else %}Start internal tracking{% endif %}
+            </button>
         </div>
     </form>
 
@@ -311,7 +330,12 @@
 
 {% block extra_js %}
 <script>
-    const shipmentsUrl = "{% url 'shipments' %}";
+    const shipmentsUrl = "{% if cancel_url %}{{ cancel_url }}{% else %}{% url 'shipments' %}{% endif %}";
+
+    // Edit mode: the saved carrier/AWB (no API call unless they are changed)
+    const isEdit = {% if is_edit %}true{% else %}false{% endif %};
+    const originalCarrier = "{{ shipment.carrier|default:'' }}";
+    const originalAwb = "{{ shipment.awb|default:'' }}";
 
     // ---------- Back and Cancel ----------
     document.getElementById("backBtn").addEventListener("click", () => {
@@ -330,7 +354,7 @@
     const noUserMatch = document.getElementById("noUserMatch");
     const options = Array.from(userOptions.querySelectorAll(".picker-option"));
 
-    // Users already chosen (e.g. the form re-opened after a validation error)
+    // Users already chosen (edit mode, or the form re-opened after a validation error)
     const selected = new Set(
         Array.from(selectedUsers.querySelectorAll(".chip")).map(chip => chip.dataset.id)
     );
@@ -451,6 +475,12 @@
         const awb = awbInput.value.replace(/\s/g, "");
 
         if (awb.length < 10) {
+            livePreview.hidden = true;
+            return;
+        }
+
+        // Edit mode: unchanged carrier + AWB -> no API call (saves DHL's daily limit)
+        if (isEdit && awb.toUpperCase() === originalAwb && carrierSelect.value === originalCarrier) {
             livePreview.hidden = true;
             return;
         }

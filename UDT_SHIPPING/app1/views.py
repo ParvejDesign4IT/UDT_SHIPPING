@@ -1,8 +1,10 @@
 from datetime import timedelta
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model                      # [EDIT]
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView
+from django.db import transaction                                    # [EDIT]
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,10 +34,17 @@ from .notifications import notify_recipients, send_delivered_email, send_status_
 from .tracking import TrackingError, has_live_tracking, sync_shipment, track
 
 
-from accounts.assignments import add_users_to_shipment, assignable_users, visible_shipments
+from accounts.assignments import (                                   # [EDIT] + set_shipment_users
+    add_users_to_shipment, assignable_users, set_shipment_users, visible_shipments,
+)
 from accounts.mixins import SuperadminRequiredMixin
 from accounts.permissions import IsSuperadmin, IsSuperadminOrReadOnly
 from accounts.roles import is_superadmin
+
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+
+
+User = get_user_model()                                              # [EDIT]
 
 ATTENTION_STATUSES = [
     Shipment.Status.ACTION_REQUIRED,
@@ -284,6 +293,229 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
 
         return redirect("shipments")
 
+
+# [EDIT] ------------------------------------------------------------ Edit shipment
+
+class ShipmentEditView(SuperadminRequiredMixin, View):
+    """
+    Edit a registered shipment (Superadmins only). Uses the register page.
+    - Carrier/AWB changed -> tracking restarts, all assigned users get a new tracking email
+    - Users added         -> only the new users get the tracking email
+    - Users removed       -> they lose access and stop receiving emails
+    """
+
+    template_name = "register_tracking.html"
+    DIGITS_ONLY_CARRIERS = {Shipment.Carrier.DHL, Shipment.Carrier.FEDEX}
+
+    def get_shipment(self, shipment_id):
+        return get_object_or_404(Shipment.objects.select_related("owner"), shipment_id=shipment_id)
+
+    def assigned_user_ids(self, shipment):
+        """Assigned users except the owner (the owner is always kept)."""
+        return [
+            str(pk) for pk in
+            shipment.assignments.exclude(user=shipment.owner).values_list("user_id", flat=True)
+        ]
+
+    def get_context(self, shipment, form_data, errors=None, selected_user_ids=None):
+        return {
+            "is_edit": True,
+            "shipment": shipment,
+            "carrier_choices": Shipment.Carrier.choices,
+            "purpose_choices": Shipment.Purpose.choices,
+            "form_data": form_data,
+            "errors": errors or {},
+            "assignable_users": assignable_users(exclude=shipment.owner),
+            "selected_user_ids": [str(pk) for pk in (selected_user_ids or [])],
+            "owner_display": shipment.owner.get_full_name() or shipment.owner.username,
+            "cancel_url": shipment.get_absolute_url(),
+        }
+
+    def clean(self, shipment, data):
+        """Same rules as registration; the duplicate check ignores this shipment."""
+        errors = {}
+        carrier = data.get("carrier", "")
+        purpose = data.get("purpose", "")
+        awb = data.get("awb", "").replace(" ", "").strip().upper()
+        client_reference = data.get("client_reference", "").strip()
+
+        if carrier not in Shipment.Carrier.values:
+            errors["carrier"] = ["Choose a valid carrier."]
+        if purpose not in Shipment.Purpose.values:
+            errors["purpose"] = ["Choose a valid purpose."]
+
+        if not awb:
+            errors["awb"] = ["Enter the tracking number."]
+        elif not awb.isalnum() or not 9 <= len(awb) <= 35:
+            errors["awb"] = ["Tracking number must be 9–35 letters or digits."]
+        elif carrier in self.DIGITS_ONLY_CARRIERS and not awb.isdigit():
+            errors["awb"] = [f"{Shipment.Carrier(carrier).label} tracking numbers contain digits only."]
+        elif Shipment.objects.filter(carrier=carrier, awb=awb).exclude(pk=shipment.pk).exists():
+            errors["awb"] = ["This tracking number is already registered for this carrier."]
+
+        if len(client_reference) > 150:
+            errors["client_reference"] = ["Client reference must be 150 characters or fewer."]
+
+        cleaned = {
+            "carrier": carrier,
+            "awb": awb,
+            "purpose": purpose,
+            "client_reference": client_reference,
+        }
+        return cleaned, errors
+
+    def user_emails(self, user_ids, active_only=False):
+        users = User.objects.filter(pk__in=user_ids).exclude(email="")
+        if active_only:
+            users = users.filter(is_active=True)
+        return {e.strip().lower() for e in users.values_list("email", flat=True)}
+
+    def user_names(self, user_ids):
+        return ", ".join(
+            u.get_full_name() or u.username for u in User.objects.filter(pk__in=user_ids)
+        )
+
+    def get(self, request, shipment_id):
+        shipment = self.get_shipment(shipment_id)
+        form_data = {
+            "carrier": shipment.carrier,
+            "awb": shipment.awb,
+            "purpose": shipment.purpose,
+            "client_reference": shipment.client_reference,
+        }
+        return render(
+            request, self.template_name,
+            self.get_context(shipment, form_data, selected_user_ids=self.assigned_user_ids(shipment)),
+        )
+
+    def post(self, request, shipment_id):
+        shipment = self.get_shipment(shipment_id)
+        selected_ids = [pk for pk in request.POST.getlist("assigned_users") if pk.isdigit()]
+        cleaned, errors = self.clean(shipment, request.POST)
+
+        if errors:
+            return render(
+                request, self.template_name,
+                self.get_context(shipment, request.POST, errors, selected_ids),
+                status=400,
+            )
+
+        old = {
+            "carrier": shipment.carrier,
+            "awb": shipment.awb,
+            "purpose": shipment.purpose,
+            "client_reference": shipment.client_reference,
+        }
+        old_ids = set(self.assigned_user_ids(shipment))
+        new_ids = set(selected_ids)
+        added_ids, removed_ids = new_ids - old_ids, old_ids - new_ids
+        tracking_changed = cleaned["carrier"] != old["carrier"] or cleaned["awb"] != old["awb"]
+
+        # ---------- What changed (for the Activity tab) ----------
+        changes = []
+        if cleaned["carrier"] != old["carrier"]:
+            changes.append(
+                f"Carrier {Shipment.Carrier(old['carrier']).label} → {Shipment.Carrier(cleaned['carrier']).label}"
+            )
+        if cleaned["awb"] != old["awb"]:
+            changes.append(f"AWB {old['awb']} → {cleaned['awb']}")
+        if cleaned["purpose"] != old["purpose"]:
+            changes.append(
+                f"Purpose {Shipment.Purpose(old['purpose']).label} → {Shipment.Purpose(cleaned['purpose']).label}"
+            )
+        if cleaned["client_reference"] != old["client_reference"]:
+            changes.append(
+                f"Client reference “{old['client_reference'] or '—'}” → “{cleaned['client_reference'] or '—'}”"
+            )
+        if added_ids:
+            changes.append(f"Users added: {self.user_names(added_ids)}")
+        if removed_ids:
+            changes.append(f"Users removed: {self.user_names(removed_ids)}")
+
+        if not changes:
+            messages.info(request, "No changes to save.")
+            return redirect(shipment)
+
+        with transaction.atomic():
+            # ---------- Shipment fields ----------
+            for field, value in cleaned.items():
+                setattr(shipment, field, value)
+
+            if tracking_changed:
+                # New AWB: start fresh, the same as a new registration
+                shipment.events.filter(kind=ShipmentEvent.Kind.CARRIER_SCAN).delete()
+                shipment.apply_initial_state()
+                shipment.eta = None
+                shipment.carrier_status = ""
+                shipment.last_synced_at = None
+                shipment.destination = ""
+                shipment.last_update_email_at = None
+                shipment.delivered_email_sent_at = None
+            elif cleaned["purpose"] != old["purpose"] and shipment.communication != Shipment.Communication.HELD:
+                shipment.communication = (
+                    Shipment.Communication.NOT_REQUIRED
+                    if shipment.purpose == Shipment.Purpose.QC_RETURN
+                    else Shipment.Communication.RELEASED
+                )
+
+            shipment.save()
+
+            # ---------- Assigned users (the owner always stays) ----------
+            set_shipment_users(shipment, [str(shipment.owner_id), *selected_ids], assigned_by=request.user)
+
+            # ---------- Email recipients follow the assigned users ----------
+            keep_emails = self.user_emails(new_ids, active_only=True)
+            drop_emails = self.user_emails(removed_ids) - keep_emails
+            if drop_emails:
+                shipment.recipients.filter(email__in=drop_emails).delete()
+
+            for email in keep_emails:
+                ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)
+
+            if tracking_changed:
+                # Everyone gets the tracking email again for the new AWB
+                shipment.recipients.update(notified_at=None)
+
+            editor = request.user.get_full_name() or request.user.username
+            ShipmentEvent.objects.create(
+                shipment=shipment,
+                kind=ShipmentEvent.Kind.NOTE,
+                title="Shipment edited",
+                description=f"{editor} changed " + "; ".join(changes) + ".",
+            )
+
+        # ---------- Live status for the new AWB ----------
+        if tracking_changed:
+            if has_live_tracking(shipment.carrier):
+                try:
+                    sync_shipment(shipment)
+                    messages.success(
+                        request, f"{shipment.shipment_id} updated. Carrier status: {shipment.carrier_status}"
+                    )
+                except TrackingError as exc:
+                    messages.warning(
+                        request, f"{shipment.shipment_id} updated, but live status could not be fetched: {exc}"
+                    )
+            else:
+                messages.success(
+                    request,
+                    f"{shipment.shipment_id} updated. Use “Track on {shipment.get_carrier_display()} ↗” to see its live status.",
+                )
+        else:
+            messages.success(request, f"{shipment.shipment_id} updated.")
+
+        # ---------- Tracking email: new users, or everyone if the AWB changed ----------
+        sent, failed = notify_recipients(shipment)
+        if sent:
+            messages.info(request, f"Tracking email sent to {', '.join(sent)}.")
+        if failed:
+            messages.error(request, f"Could not send email to: {', '.join(failed)}. Check the email settings.")
+
+        return redirect(shipment)
+
+# [EDIT] end ---------------------------------------------------------
+
+
 class TrackingPreviewView(LoginRequiredMixin, View):
     """JSON lookup used by the register form while the user types."""
 
@@ -470,3 +702,41 @@ class ShipmentEmailsAPIView(APIView):
             )
 
         return Response(data, status=207 if failed else 200)
+
+
+# ================================================================ Customer API
+
+@api_view(["POST"])
+@authentication_classes([])                       # no login / CSRF needed
+@permission_classes([permissions.AllowAny])
+def customer_dump(request):
+    """
+    POST /customerDump
+    Body:     {"email": "customer@example.com"}
+    Response: {"status": "success", "data": [{awb_number, carrier, shipping_reference, client_name}]}
+    """
+    email = str(request.data.get("email", "")).strip().lower()
+
+    if not email:
+        return Response({"status": "error", "message": "email is required"}, status=400)
+
+    shipments = (
+        Shipment.objects.filter(
+            Q(assignments__user__email__iexact=email)
+            | Q(recipients__email__iexact=email)
+            | Q(recipient_email__iexact=email)
+        )
+        .select_related("owner")
+        .distinct()
+    )
+
+    data = []
+    for shipment in shipments:
+        data.append({
+            "awb_number": shipment.awb,
+            "carrier": shipment.get_carrier_display(),
+            "shipping_reference": shipment.shipment_id,
+            "client_name": shipment.client_reference,
+        })
+
+    return Response({"status": "success", "data": data})

@@ -47,6 +47,10 @@
         <div class="row-menu" id="menu-{{ shipment.pk }}" hidden>
             <a href="{{ shipment.get_absolute_url }}" class="row-menu-item">Open shipment</a>
 
+            {% if is_superadmin %}
+                <a href="{% url 'shipment_edit' shipment.shipment_id %}" class="row-menu-item">Edit shipment</a>
+            {% endif %}
+
             {% if shipment.tracking_url %}
                 <a href="{{ shipment.tracking_url }}" class="row-menu-item"
                    target="_blank" rel="noopener noreferrer">

@@ -1,11 +1,13 @@
 from django.urls import path
 
+
 from .views import (
     UserLoginView, UserLogoutView, DashboardView,
     ShipmentsView, RegisterTrackingView, TrackingPreviewView,
     ShipmentDetailView, ShipmentSyncView, ShipmentDeleteView,
     AddressesView, NotificationsView, SettingsView,
-    ShipmentListCreateAPIView, ShipmentDetailAPIView,ShipmentEmailsAPIView,
+    ShipmentListCreateAPIView, ShipmentDetailAPIView,ShipmentEmailsAPIView,ShipmentEditView,customer_dump,
+    
 )
 
 
@@ -34,4 +36,6 @@ urlpatterns = [
     path("api/shipments/", ShipmentListCreateAPIView.as_view(), name="api_shipments"),
     path("api/shipments/<int:pk>/", ShipmentDetailAPIView.as_view(), name="api_shipment_detail"),
     path("api/shipments/<int:pk>/emails/", ShipmentEmailsAPIView.as_view(), name="api_shipment_emails"),
+    path("shipments/<str:shipment_id>/edit/", ShipmentEditView.as_view(), name="shipment_edit"),
+    path("customerDump", customer_dump, name="customer_dump"),
 ]

@@ -2,7 +2,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 
-from .roles import ROLE_CHOICES, SUPERADMIN, USER, get_role, set_role
+from .roles import ROLE_CHOICES, SUPERADMIN, USER, set_role
 
 User = get_user_model()
 
@@ -37,35 +37,40 @@ class RegisterUserForm(UserCreationForm):
 
 
 class EditUserForm(forms.ModelForm):
-    role = forms.ChoiceField(choices=ROLE_CHOICES)
+    """Edit details only. The role is set at registration and is not changed here."""
 
     class Meta:
         model = User
-        fields = ("first_name", "last_name", "email", "is_active")
+        fields = ("username", "first_name", "last_name", "email", "is_active")
         labels = {"is_active": "Active (can log in)"}
 
     def __init__(self, *args, current_user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.current_user = current_user
-        self.fields["role"].initial = get_role(self.instance)
-        self.order_fields(["first_name", "last_name", "email", "role", "is_active"])
+        self.fields["email"].required = True
+        self.order_fields(["username", "first_name", "last_name", "email", "is_active"])
 
     def clean(self):
         cleaned = super().clean()
+        others = User.objects.exclude(pk=self.instance.pk)
+
+        username = (cleaned.get("username") or "").strip()
+        if username and others.filter(username__iexact=username).exists():
+            self.add_error("username", "A user with this username already exists.")
+
+        email = (cleaned.get("email") or "").strip().lower()
+        if email:
+            cleaned["email"] = email
+            if others.filter(email__iexact=email).exists():
+                self.add_error("email", "A user with this email already exists.")
+
         if self.current_user and self.instance.pk == self.current_user.pk:
-            if cleaned.get("role") != SUPERADMIN:
-                self.add_error("role", "You can't remove your own Superadmin role.")
             if not cleaned.get("is_active"):
                 self.add_error("is_active", "You can't deactivate your own account.")
         return cleaned
 
     def save(self, commit=True):
-        user = super().save(commit=False)
-        role = self.cleaned_data["role"]
-        user.is_staff = role == SUPERADMIN
-        if role == USER:
-            user.is_superuser = False
+        user = super().save(commit=False)          # role, is_staff, is_superuser stay unchanged
         if commit:
             user.save()
-            set_role(user, role)
         return user

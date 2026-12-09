@@ -71,8 +71,9 @@ class EditUserView(SuperadminRequiredMixin, UpdateView):
         context = super().get_context_data(**kwargs)
         context.update({
             "page_title": f"Edit {self.object.get_full_name() or self.object.username}",
-            "page_desc": "Change details, username, role or access.",
+            "page_desc": "Change details, username, password or access.",
             "submit_label": "Save changes",
+            "password_url": reverse("user_password", kwargs={"pk": self.object.pk}),
             "delete_url": (
                 reverse("delete_user", kwargs={"pk": self.object.pk})
                 if self.object.pk != self.request.user.pk else None
