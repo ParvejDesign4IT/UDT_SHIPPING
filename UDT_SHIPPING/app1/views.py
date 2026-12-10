@@ -42,7 +42,7 @@ from accounts.permissions import IsSuperadmin, IsSuperadminOrReadOnly
 from accounts.roles import is_superadmin
 
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
-
+from .customer_dump_post import post_customer_dump
 
 User = get_user_model()                                              # [EDIT]
 
@@ -220,7 +220,6 @@ class ShipmentDetailView(LoginRequiredMixin, DetailView):
 
 
 MAX_EXTRA_EMAILS = 10
-
 class RegisterTrackingView(SuperadminRequiredMixin, View):
     template_name = "register_tracking.html"
 
@@ -291,9 +290,17 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
         if failed:
             messages.error(request, f"Could not send email to: {', '.join(failed)}. Check the email settings.")
 
+        # POST each assigned user's email to customerDump and show the response
+        results, post_failed = post_customer_dump(
+            shipment, shipment.recipients.values_list("email", flat=True)
+        )
+        for email, records in results:
+            awbs = ", ".join(f"{r.get('carrier')} {r.get('awb_number')}" for r in records) or "none"
+            messages.info(request, f"customerDump for {email}: {len(records)} shipment(s) – {awbs}")
+        if post_failed:
+            messages.warning(request, f"customerDump POST failed for: {', '.join(post_failed)}. The shipment is saved.")
+
         return redirect("shipments")
-
-
 # [EDIT] ------------------------------------------------------------ Edit shipment
 
 class ShipmentEditView(SuperadminRequiredMixin, View):

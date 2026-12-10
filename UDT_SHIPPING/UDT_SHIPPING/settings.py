@@ -124,6 +124,7 @@ REST_FRAMEWORK = {
 # Values come from the .env file — never paste real keys directly here.
 
 DHL_API_KEY = os.environ.get('DHL_API_KEY', '')
+CUSTOMER_DUMP_POST_URL = os.environ.get("CUSTOMER_DUMP_POST_URL", "")
 DHL_TRACKING_URL = 'https://api-eu.dhl.com/track/shipments'
 
 FEDEX_CLIENT_ID = os.environ.get('FEDEX_CLIENT_ID', '')
