@@ -12,7 +12,11 @@ Status:     {{ shipment.get_status_display }}{% if shipment.carrier_status %} â€
 Track it live on the carrier's website:
 {{ shipment.tracking_url }}
 
-Regards,
-UDT Shipping
-Ultimate Design Technology LLP
+DESIGN 4 IT
+Shipping Notifications
+
+This is an automated shipping update. For assistance, reply to this email or contact your DESIGN 4 IT representative.
+
+
+Thanks
 {% endautoescape %}

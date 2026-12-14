@@ -51,7 +51,7 @@ def sync_assignment_emails(request, shipment, added_users, removed_users):
     drop_emails -= still_assigned
 
     if drop_emails:
-        shipment.recipients.filter(email__in=drop_emails).delete()
+        shipment.recipients.filter(email__in=drop_emails, is_notification=False).delete()
 
     for email in add_emails:
         ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)

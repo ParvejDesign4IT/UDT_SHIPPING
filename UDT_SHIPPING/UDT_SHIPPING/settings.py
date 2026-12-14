@@ -146,3 +146,12 @@ EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False') == 'True'
 EMAIL_TIMEOUT = 20  # seconds, so a slow mail server can't freeze the page
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'UDT Shipping <noreply@ultimatedesign.in>')
 
+# Default "Notification emails" on Register existing tracking (comma-separated in .env to override)
+DEFAULT_NOTIFICATION_EMAILS = [
+    e.strip().lower()
+    for e in os.environ.get(
+        "DEFAULT_NOTIFICATION_EMAILS",
+        "parvejmalpekar999@gmail.com,parvejm@designi4t.com",
+    ).split(",")
+    if e.strip()
+]

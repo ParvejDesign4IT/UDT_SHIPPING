@@ -30,6 +30,8 @@
     .grid-carrier { grid-template-columns: 220px 1fr; }
     .grid-two { grid-template-columns: 1fr 1fr; align-items: start; }
 
+    .stack { display: flex; flex-direction: column; gap: 20px; }
+
     .divider { border: none; border-top: 1px solid var(--border); margin: 30px 0; }
 
     .field label { display: block; font-size: 17px; font-weight: 800; margin-bottom: 10px; }
@@ -52,6 +54,7 @@
 
     .field-error { color: var(--red); font-size: 14px; font-weight: 600; margin-top: 6px; }
     .field-hint { color: var(--muted); font-size: 14px; margin-top: 6px; }
+    .field-hint a { color: var(--primary); font-weight: 700; }
 
     /* ---------- User picker ---------- */
     .user-picker { position: relative; }
@@ -135,6 +138,13 @@
     }
 
     .chip button:hover { background: rgba(37, 84, 216, 0.12); }
+
+    /* ---------- Notification email chips ---------- */
+    .notify-chips { margin-top: 0; min-height: 34px; align-items: center; }
+    .chip.notify { background: var(--green-bg); color: var(--green); border-color: #b5e6d6; }
+    .chip.notify button:hover { background: rgba(15, 138, 106, 0.12); }
+    .notify-empty { color: var(--muted); font-size: 14px; }
+    .notify-empty[hidden] { display: none; }
 
     /* ---------- Live carrier status ---------- */
     .live-preview {
@@ -248,54 +258,85 @@
                        value="{% if is_edit %}{{ owner_display }}{% else %}{{ request.user.get_full_name|default:request.user.username }}{% endif %} · Mumbai" readonly>
             </div>
 
-            <!-- Assign users (search + dropdown + chips) -->
-            <div class="field">
-                <label for="userSearch">Assign users</label>
+            <!-- Right column: Assign users + Notification emails (below it) -->
+            <div class="stack">
 
-                <div class="user-picker" id="userPicker">
-                    <div class="picker-search">
-                        <svg class="icon"><use href="#i-search"/></svg>
-                        <input type="text" id="userSearch" placeholder="Search by name, username or email"
-                               autocomplete="off" {% if not assignable_users %}disabled{% endif %}>
+                <!-- Assign users (search + dropdown + chips) -->
+                <div class="field">
+                    <label for="userSearch">Assign users</label>
+
+                    <div class="user-picker" id="userPicker">
+                        <div class="picker-search">
+                            <svg class="icon"><use href="#i-search"/></svg>
+                            <input type="text" id="userSearch" placeholder="Search by name, username or email"
+                                   autocomplete="off" {% if not assignable_users %}disabled{% endif %}>
+                        </div>
+
+                        <ul class="picker-dropdown" id="userOptions" hidden>
+                            {% for u in assignable_users %}
+                                <li class="picker-option"
+                                    data-id="{{ u.pk }}"
+                                    data-name="{{ u.get_full_name|default:u.username }}"
+                                    data-email="{{ u.email }}"
+                                    data-search="{{ u.get_full_name|lower }} {{ u.username|lower }} {{ u.email|lower }}">
+                                    <span class="opt-name">{{ u.get_full_name|default:u.username }}</span>
+                                    <span class="opt-meta">
+                                        {{ u.email|default:"No email (access only)" }}
+                                        {% if u.is_superadmin_role %} · Superadmin{% endif %}
+                                    </span>
+                                </li>
+                            {% endfor %}
+                            <li class="picker-empty" id="noUserMatch" hidden>No matching users.</li>
+                        </ul>
+
+                        <!-- Selected users (chips). Each chip carries a hidden input sent with the form. -->
+                        <div class="chips" id="selectedUsers">
+                            {% for u in assignable_users %}
+                                {% if u.pk|stringformat:"s" in selected_user_ids %}
+                                    <span class="chip" data-id="{{ u.pk }}">
+                                        {{ u.get_full_name|default:u.username }}
+                                        {% if u.email %}<small>{{ u.email }}</small>{% endif %}
+                                        <input type="hidden" name="assigned_users" value="{{ u.pk }}">
+                                        <button type="button" class="chip-remove" title="Remove">×</button>
+                                    </span>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
                     </div>
 
-                    <ul class="picker-dropdown" id="userOptions" hidden>
-                        {% for u in assignable_users %}
-                            <li class="picker-option"
-                                data-id="{{ u.pk }}"
-                                data-name="{{ u.get_full_name|default:u.username }}"
-                                data-email="{{ u.email }}"
-                                data-search="{{ u.get_full_name|lower }} {{ u.username|lower }} {{ u.email|lower }}">
-                                <span class="opt-name">{{ u.get_full_name|default:u.username }}</span>
-                                <span class="opt-meta">
-                                    {{ u.email|default:"No email (access only)" }}
-                                    {% if u.is_superadmin_role %} · Superadmin{% endif %}
-                                </span>
-                            </li>
-                        {% endfor %}
-                        <li class="picker-empty" id="noUserMatch" hidden>No matching users.</li>
-                    </ul>
-
-                    <!-- Selected users (chips). Each chip carries a hidden input sent with the form. -->
-                    <div class="chips" id="selectedUsers">
-                        {% for u in assignable_users %}
-                            {% if u.pk|stringformat:"s" in selected_user_ids %}
-                                <span class="chip" data-id="{{ u.pk }}">
-                                    {{ u.get_full_name|default:u.username }}
-                                    {% if u.email %}<small>{{ u.email }}</small>{% endif %}
-                                    <input type="hidden" name="assigned_users" value="{{ u.pk }}">
-                                    <button type="button" class="chip-remove" title="Remove">×</button>
-                                </span>
-                            {% endif %}
-                        {% endfor %}
-                    </div>
+                    {% if assignable_users %}
+                        <div class="field-hint">Assigned users can see this shipment and receive its tracking emails.</div>
+                    {% else %}
+                        <div class="field-hint">No users yet. <a href="{% url 'register_user' %}">Create a user</a> first.</div>
+                    {% endif %}
                 </div>
 
-                {% if assignable_users %}
-                    <div class="field-hint">Assigned users can see this shipment and receive its tracking emails.</div>
-                {% else %}
-                    <div class="field-hint">No users yet. <a href="{% url 'register_user' %}">Create a user</a> first.</div>
+                {% if not is_edit %}
+                    <!-- Notification emails: defaults only, can be removed, cannot be added -->
+                    <div class="field">
+                        <label>Default Notification emails</label>
+
+                        <div class="chips notify-chips" id="notifyEmails">
+                            {% for email in selected_notification_emails %}
+                                <span class="chip notify" data-email="{{ email }}">
+                                    {{ email }}
+                                    <input type="hidden" name="notification_emails" value="{{ email }}">
+                                    <button type="button" class="chip-remove" title="Remove">×</button>
+                                </span>
+                            {% endfor %}
+                        </div>
+
+                        <div class="notify-empty" id="notifyEmpty" {% if selected_notification_emails %}hidden{% endif %}>
+                            No notification emails. Only assigned users will be emailed.
+                        </div>
+
+                        <div class="field-hint">
+                            These addresses receive the tracking email and all status updates for this shipment.
+                            <a href="#" id="resetNotify">Reset to default</a>
+                        </div>
+                    </div>
                 {% endif %}
+
             </div>
         </div>
 
@@ -311,7 +352,7 @@
                 {% else %}
                     <div class="notice-title">Tracking email will be sent now</div>
                     <div class="notice-text">
-                        Assigned users get a tracking email as soon as you save, then a status update every 2 days at 8 AM ET until delivered.
+                        Assigned users and notification emails get a tracking email as soon as you save, then a status update every 2 days at 8 AM ET until delivered.
                     </div>
                 {% endif %}
             </div>
@@ -324,6 +365,10 @@
             </button>
         </div>
     </form>
+
+    {% if not is_edit %}
+        {{ default_notification_emails|json_script:"defaultNotifyEmails" }}
+    {% endif %}
 
 </div>
 {% endblock %}
@@ -452,6 +497,52 @@
     document.addEventListener("click", (event) => {
         if (!userPicker.contains(event.target)) closeDropdown();
     });
+
+    // ---------- Notification emails (remove only + reset to default) ----------
+    const notifyBox = document.getElementById("notifyEmails");
+
+    if (notifyBox) {
+        const notifyEmpty = document.getElementById("notifyEmpty");
+        const defaultNotify = JSON.parse(document.getElementById("defaultNotifyEmails").textContent);
+
+        function notifyChip(email) {
+            const chip = document.createElement("span");
+            chip.className = "chip notify";
+            chip.dataset.email = email;
+            chip.append(email);
+
+            const hidden = document.createElement("input");
+            hidden.type = "hidden";
+            hidden.name = "notification_emails";
+            hidden.value = email;
+
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "chip-remove";
+            remove.title = "Remove";
+            remove.textContent = "×";
+
+            chip.append(" ", hidden, remove);
+            return chip;
+        }
+
+        function refreshNotifyEmpty() {
+            notifyEmpty.hidden = notifyBox.querySelectorAll(".chip").length > 0;
+        }
+
+        notifyBox.addEventListener("click", (event) => {
+            const removeBtn = event.target.closest(".chip-remove");
+            if (!removeBtn) return;
+            removeBtn.closest(".chip").remove();
+            refreshNotifyEmpty();
+        });
+
+        document.getElementById("resetNotify").addEventListener("click", (event) => {
+            event.preventDefault();
+            notifyBox.replaceChildren(...defaultNotify.map(notifyChip));
+            refreshNotifyEmpty();
+        });
+    }
 
     // ---------- Live carrier lookup while typing the AWB ----------
     const awbInput = document.getElementById("awb");

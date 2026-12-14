@@ -16,9 +16,12 @@ Latest scans:
 Track it live on the carrier's website:
 {{ shipment.tracking_url }}
 
-You will receive the next update in 2 days, until the shipment is delivered.
 
-Regards,
-UDT Shipping
-Ultimate Design Technology LLP
-{% endautoescape %}
+
+DESIGN 4 IT
+Shipping Notifications
+
+This is an automated shipping update. For assistance, reply to this email or contact your DESIGN 4 IT representative.
+
+
+Thanks

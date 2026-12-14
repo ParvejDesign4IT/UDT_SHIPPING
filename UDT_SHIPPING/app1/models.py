@@ -360,6 +360,10 @@ class ShipmentRecipient(models.Model):
     shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="recipients")
     email = models.EmailField()
     notified_at = models.DateTimeField(null=True, blank=True)   # empty = not emailed yet
+    is_notification = models.BooleanField(
+        default=False,
+        help_text="Added from 'Notification emails' (emails only, not tied to an assigned user).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

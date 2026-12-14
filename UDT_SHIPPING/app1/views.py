@@ -43,6 +43,8 @@ from accounts.roles import is_superadmin
 
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from .customer_dump_post import post_customer_dump
+from django.conf import settings
+
 
 User = get_user_model()                                              # [EDIT]
 
@@ -220,10 +222,12 @@ class ShipmentDetailView(LoginRequiredMixin, DetailView):
 
 
 MAX_EXTRA_EMAILS = 10
+
 class RegisterTrackingView(SuperadminRequiredMixin, View):
     template_name = "register_tracking.html"
 
-    def get_context(self, form_data=None, errors=None, selected_user_ids=None):
+    def get_context(self, form_data=None, errors=None, selected_user_ids=None, notification_emails=None):
+        defaults = list(settings.DEFAULT_NOTIFICATION_EMAILS)
         return {
             "carrier_choices": Shipment.Carrier.choices,
             "purpose_choices": Shipment.Purpose.choices,
@@ -231,7 +235,16 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
             "errors": errors or {},
             "assignable_users": assignable_users(exclude=self.request.user),
             "selected_user_ids": selected_user_ids or [],
+            # Notification emails: pre-filled with the defaults; after a validation error, what was kept
+            "default_notification_emails": defaults,
+            "selected_notification_emails": defaults if notification_emails is None else notification_emails,
         }
+
+    def clean_notification_emails(self, request):
+        """Only addresses from the default list are accepted (no new emails can be added)."""
+        allowed = {e.lower() for e in settings.DEFAULT_NOTIFICATION_EMAILS}
+        kept = (e.strip().lower() for e in request.POST.getlist("notification_emails"))
+        return list(dict.fromkeys(e for e in kept if e in allowed))
 
     def get(self, request):
         return render(request, self.template_name, self.get_context())
@@ -239,12 +252,13 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
     def post(self, request):
         serializer = ShipmentSerializer(data=request.POST)
         selected_ids = request.POST.getlist("assigned_users")
+        notification_emails = self.clean_notification_emails(request)
 
         if not serializer.is_valid():
             return render(
                 request,
                 self.template_name,
-                self.get_context(request.POST, serializer.errors, selected_ids),
+                self.get_context(request.POST, serializer.errors, selected_ids, notification_emails),
                 status=400,
             )
 
@@ -263,6 +277,21 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
         )
         for email in dict.fromkeys(e.strip().lower() for e in emails):
             ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)
+
+        # Notification emails kept on the form: emails only, no app access
+        for email in notification_emails:
+            recipient, _ = ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)
+            if not recipient.is_notification:
+                recipient.is_notification = True
+                recipient.save(update_fields=["is_notification"])
+
+        if notification_emails:
+            ShipmentEvent.objects.create(
+                shipment=shipment,
+                kind=ShipmentEvent.Kind.RECIPIENTS_SAVED,
+                title="Notification emails saved",
+                description=", ".join(notification_emails),
+            )
 
         # Live carrier status (skipped for link-only carriers such as UPS)
         if has_live_tracking(shipment.carrier):
@@ -283,14 +312,14 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
                 f"{shipment.shipment_id} registered. Use “Track on {shipment.get_carrier_display()} ↗” to see its live status.",
             )
 
-        # Tracking emails to the assigned users
+        # Tracking emails to assigned users + notification emails
         sent, failed = notify_recipients(shipment)
         if sent:
             messages.info(request, f"Tracking email sent to {', '.join(sent)}.")
         if failed:
             messages.error(request, f"Could not send email to: {', '.join(failed)}. Check the email settings.")
 
-        # POST each assigned user's email to customerDump and show the response
+        # POST each recipient's email to customerDump and show the response
         results, post_failed = post_customer_dump(
             shipment, shipment.recipients.values_list("email", flat=True)
         )
@@ -301,8 +330,8 @@ class RegisterTrackingView(SuperadminRequiredMixin, View):
             messages.warning(request, f"customerDump POST failed for: {', '.join(post_failed)}. The shipment is saved.")
 
         return redirect("shipments")
-# [EDIT] ------------------------------------------------------------ Edit shipment
 
+    
 class ShipmentEditView(SuperadminRequiredMixin, View):
     """
     Edit a registered shipment (Superadmins only). Uses the register page.
@@ -474,7 +503,7 @@ class ShipmentEditView(SuperadminRequiredMixin, View):
             keep_emails = self.user_emails(new_ids, active_only=True)
             drop_emails = self.user_emails(removed_ids) - keep_emails
             if drop_emails:
-                shipment.recipients.filter(email__in=drop_emails).delete()
+                shipment.recipients.filter(email__in=drop_emails, is_notification=False).delete()
 
             for email in keep_emails:
                 ShipmentRecipient.objects.get_or_create(shipment=shipment, email=email)
@@ -712,7 +741,6 @@ class ShipmentEmailsAPIView(APIView):
 
 
 # ================================================================ Customer API
-
 @api_view(["POST"])
 @authentication_classes([])                       # no login / CSRF needed
 @permission_classes([permissions.AllowAny])
@@ -721,21 +749,26 @@ def customer_dump(request):
     POST /customerDump
     Body:     {"email": "customer@example.com"}
     Response: {"status": "success", "data": [{awb_number, carrier, shipping_reference, client_name}]}
+
+    Superadmin email -> all shipments
+    User email       -> only the shipments assigned to that user
+    Unknown/inactive -> empty list
     """
     email = str(request.data.get("email", "")).strip().lower()
 
     if not email:
         return Response({"status": "error", "message": "email is required"}, status=400)
 
-    shipments = (
-        Shipment.objects.filter(
-            Q(assignments__user__email__iexact=email)
-            | Q(recipients__email__iexact=email)
-            | Q(recipient_email__iexact=email)
-        )
-        .select_related("owner")
-        .distinct()
-    )
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+
+    if user is None:
+        shipments = Shipment.objects.none()
+    elif is_superadmin(user):
+        shipments = Shipment.objects.all()
+    else:
+        shipments = Shipment.objects.filter(assignments__user=user).distinct()
+
+    shipments = shipments.select_related("owner").order_by("-created_at")
 
     data = []
     for shipment in shipments:
